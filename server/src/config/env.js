@@ -21,8 +21,15 @@ const env = {
   mongoUri: process.env.MONGO_URI || '',
   opensky: {
     baseUrl: process.env.OPENSKY_BASE_URL || 'https://opensky-network.org/api',
-    username: process.env.OPENSKY_USERNAME || '',
-    password: process.env.OPENSKY_PASSWORD || '',
+    // OAuth2 client credentials; anonymous access when both are empty.
+    tokenUrl:
+      process.env.OPENSKY_TOKEN_URL ||
+      'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token',
+    clientId: process.env.OPENSKY_CLIENT_ID || '',
+    clientSecret: process.env.OPENSKY_CLIENT_SECRET || '',
+  },
+  openMeteo: {
+    baseUrl: process.env.OPEN_METEO_BASE_URL || 'https://api.open-meteo.com/v1',
   },
 };
 
