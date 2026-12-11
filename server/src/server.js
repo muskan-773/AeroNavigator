@@ -43,6 +43,13 @@ async function main() {
   };
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+  // Defense in depth: route handlers are wrapped with asyncHandler, but if an
+  // unhandled rejection ever escapes anyway, log it rather than crash-looping
+  // a single-process deployment.
+  process.on('unhandledRejection', (reason) => {
+    console.error('[server] unhandled rejection:', reason);
+  });
 }
 
 main().catch((err) => {
