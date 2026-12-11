@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
+import { socket } from '../sockets';
 import { apiUrl } from '../config';
 
 /**
- * Phase 1 wiring check: REST health poll + Socket.IO connection state.
- * In Phase 3 this hook grows into the live flight feed (viewport subscribe,
- * 'flights:update' events). The socket instance is created once per app.
+ * REST health poll + Socket.IO connection state for the status panel. Reuses
+ * the app's singleton socket — a second io() here would double server-side
+ * connection counts and waste a websocket — so cleanup only detaches this
+ * hook's listeners and never disconnects the shared connection.
  */
 export function useServerStatus() {
   const [rest, setRest] = useState('checking');
@@ -19,7 +20,10 @@ export function useServerStatus() {
         const res = await fetch(apiUrl('/api/health'));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = await res.json();
-        if (!cancelled) setRest(`up (${body.nodeEnv}, uptime ${body.uptimeSeconds}s)`);
+        if (!cancelled) {
+          const cadence = body.poller ? Math.round(body.poller.pollIntervalMs / 1000) : null;
+          setRest(cadence ? `up (poll every ${cadence}s)` : `up (${body.nodeEnv})`);
+        }
       } catch {
         if (!cancelled) setRest('down');
       }
@@ -28,15 +32,21 @@ export function useServerStatus() {
     pollHealth();
     const timer = setInterval(pollHealth, 15000);
 
-    const socket = io(API_URL || undefined, { transports: ['websocket', 'polling'] });
-    socket.on('connect', () => !cancelled && setSocketState(`connected (${socket.id})`));
-    socket.on('disconnect', () => !cancelled && setSocketState('disconnected'));
-    socket.on('connect_error', () => !cancelled && setSocketState('connection error'));
+    const onConnect = () => setSocketState(`connected (${socket.id})`);
+    const onDisconnect = () => setSocketState('disconnected');
+    const onConnectError = () => setSocketState('connection error');
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
+    if (socket.connected) onConnect();
 
     return () => {
       cancelled = true;
       clearInterval(timer);
-      socket.disconnect();
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
     };
   }, []);
 
