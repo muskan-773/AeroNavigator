@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const env = require('./config/env');
 const createApp = require('./app');
 const { initSocket } = require('./sockets');
+const poller = require('./services/flightPoller.service');
 
 async function connectDatabase() {
   if (!env.mongoUri) {
@@ -26,6 +27,7 @@ async function main() {
   app.set('io', io); // controllers/services can reach io via req.app.get('io')
 
   initSocket(io);
+  poller.start(io);
 
   await connectDatabase();
 
@@ -36,6 +38,7 @@ async function main() {
 
   const shutdown = async (signal) => {
     console.log(`[server] ${signal} received — shutting down`);
+    poller.stop();
     io.close();
     server.close(() => process.exit(0));
     await mongoose.connection.close().catch(() => {});
