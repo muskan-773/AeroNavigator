@@ -1,7 +1,40 @@
+import { useMemo, useState } from 'react';
 import FlightMap from './components/FlightMap';
 import StatusPanel from './components/StatusPanel';
+import SearchBar from './components/SearchBar';
+import FlightDetailsPanel from './components/FlightDetailsPanel';
+import { useFlights, useExtrapolatedPositions } from './hooks/useFlights';
+
+const EMPTY_FILTERS = { callsign: '', country: '', altMin: '', altMax: '' };
+
+function altitudeOf(flight) {
+  return flight.geoAltitudeM ?? flight.baroAltitudeM ?? null;
+}
 
 export default function App() {
+  const { flights, flightsByKey, receivedAt } = useFlights();
+  const positions = useExtrapolatedPositions(flights, receivedAt);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [selectedId, setSelectedId] = useState(null);
+
+  const filtered = useMemo(() => {
+    const callsign = filters.callsign.trim().toUpperCase();
+    const country = filters.country.trim().toLowerCase();
+    const altMin = filters.altMin === '' ? null : Number(filters.altMin);
+    const altMax = filters.altMax === '' ? null : Number(filters.altMax);
+
+    return flights.filter((f) => {
+      if (callsign && !(f.callsign || '').toUpperCase().includes(callsign)) return false;
+      if (country && !(f.originCountry || '').toLowerCase().includes(country)) return false;
+      const alt = altitudeOf(f);
+      if (altMin !== null && (alt === null || alt < altMin)) return false;
+      if (altMax !== null && (alt === null || alt > altMax)) return false;
+      return true;
+    });
+  }, [flights, filters]);
+
+  const selectedFlight = selectedId ? flightsByKey[selectedId] || null : null;
+
   return (
     <div className="relative h-screen w-screen overflow-hidden">
       <header className="absolute inset-x-0 top-0 z-[1000] flex items-center justify-between bg-slate-950/80 px-4 py-2 text-sm text-slate-100 ring-1 ring-slate-800 backdrop-blur">
@@ -9,11 +42,20 @@ export default function App() {
           AeroNavigator <span className="text-sky-400">Live</span>
         </h1>
         <span className="hidden text-xs text-slate-400 sm:block">
-          Phase 1 — scaffolding &amp; connectivity
+          Phase 3 — live flight tracking
         </span>
       </header>
-      <FlightMap />
+
+      <FlightMap
+        flights={filtered}
+        positions={positions}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+      />
+
       <StatusPanel />
+      <SearchBar filters={filters} onChange={setFilters} total={flights.length} visible={filtered.length} />
+      <FlightDetailsPanel flight={selectedFlight} onClose={() => setSelectedId(null)} />
     </div>
   );
 }
