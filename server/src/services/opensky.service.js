@@ -19,6 +19,17 @@ const { normalizeStatesResponse } = require('./flightNormalizer');
 const FLIGHTS_TTL_SECONDS = 10;
 const REQUEST_TIMEOUT_MS = 15000;
 
+/**
+ * Rolling picture of the /states/* credit bucket, fed from response headers
+ * (X-Rate-Limit-Remaining) and 429s. The poller and /api/health read this to
+ * pick a cadence and to surface quota state to operators.
+ */
+const quotaState = {
+  creditsRemaining: null,
+  creditsRemainingHeaderSeenAt: null,
+  lastErrorAt: null,
+};
+
 const tokenManager = new TokenManager({
   tokenUrl: env.opensky.tokenUrl,
   clientId: env.opensky.clientId,
@@ -41,6 +52,8 @@ async function authHeaders() {
 function mapAxiosError(err) {
   const status = err.response?.status;
   if (status === 429) {
+    quotaState.creditsRemaining = 0;
+    quotaState.lastErrorAt = new Date().toISOString();
     const retryAfter = Number(err.response.headers?.['x-rate-limit-retry-after-seconds']);
     return new AppError(429, 'OpenSky rate limit reached', {
       retryAfterSeconds: Number.isFinite(retryAfter) ? retryAfter : null,
@@ -69,7 +82,11 @@ async function fetchStatesRaw(bbox) {
     });
 
     const remaining = remainingCreditsFrom(res.headers);
-    if (remaining !== null) console.log(`[opensky] credits remaining: ${remaining}`);
+    if (remaining !== null) {
+      quotaState.creditsRemaining = remaining;
+      quotaState.creditsRemainingHeaderSeenAt = new Date().toISOString();
+      console.log(`[opensky] credits remaining: ${remaining}`);
+    }
     return res.data;
   } catch (err) {
     throw mapAxiosError(err);
@@ -94,4 +111,23 @@ async function getFlights(bbox = null) {
   return { ...value, stale, cached };
 }
 
-module.exports = { getFlights, FLIGHTS_TTL_SECONDS, _internals: { bboxCacheKey, mapAxiosError } };
+function isAuthenticated() {
+  return tokenManager.isEnabled;
+}
+
+function getQuotaState() {
+  return {
+    authenticated: tokenManager.isEnabled,
+    creditsRemaining: quotaState.creditsRemaining,
+    creditsRemainingHeaderSeenAt: quotaState.creditsRemainingHeaderSeenAt,
+    lastErrorAt: quotaState.lastErrorAt,
+  };
+}
+
+module.exports = {
+  getFlights,
+  isAuthenticated,
+  getQuotaState,
+  FLIGHTS_TTL_SECONDS,
+  _internals: { bboxCacheKey, mapAxiosError },
+};
