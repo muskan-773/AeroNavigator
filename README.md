@@ -59,11 +59,22 @@ npm run dev                # http://localhost:5173
 
 - [x] Phase 1 — Scaffolding: Express + Socket.IO bootstrap, MVC skeleton, error handling, CORS, rate limiting; React + Vite + Tailwind + Leaflet client with health/socket status wiring.
 - [x] Phase 2 — OpenSky + Open-Meteo service layer with TTL cache, `GET /api/flights`, `GET /api/weather`, unit tests.
-- [ ] Phase 3 — Live flight tracking pipeline, markers, details panel, search/filter.
+- [x] Phase 3 — Live flight pipeline: quota-aware poller, snapshot + room-scoped delta emission, plane markers with dead-reckoning movement, details panel, search/filter.
 - [ ] Phase 4 — Weather panel and map overlay.
 - [ ] Phase 5 — A* route planner with weather-weighted edges.
 - [ ] Phase 6 — MongoDB persistence (saved routes, search history).
 - [ ] Phase 7 — Deployment (Vercel, Render, Atlas).
+
+## Live socket protocol
+
+The client maintains one Socket.IO connection and subscribes to its map viewport:
+
+1. Client → server: `viewport:subscribe` `{ south, west, north, east }` (throttled server-side to one per 750 ms; ack returns the joined rooms).
+2. Server → client: `flights:snapshot` `{ time, count, flights[] }` — viewport-scoped bootstrap, capped at 2,500 flights.
+3. Server → client: `flights:update` `{ time, added[], updated[], removed[] }` — deltas, emitted only to the grid-cell rooms covering each subscriber's viewport (5° cells, `cell:<latIdx>:<lonIdx>`); world-zoom clients fall back to the `flights:all` room.
+4. Client → server: `viewport:unsubscribe` leaves all rooms.
+
+Poller cadence is derived from the OpenSky daily credit budget (anonymous ≈ every 16 min, authenticated ≈ every 96 s; `OPENSKY_POLL_INTERVAL_MS` overrides), polling pauses while no sockets are connected, 429s back off by `retryAfterSeconds + 15s`, and `/api/health` reports cadence, connection count, snapshot size, and remaining credits. Between updates the client dead-reckons marker positions from each flight's reported ground speed and heading, so aircraft glide instead of teleporting; marker rendering is capped by zoom level to keep the DOM fast.
 
 ## REST API
 
