@@ -58,12 +58,37 @@ npm run dev                # http://localhost:5173
 ## Phases
 
 - [x] Phase 1 — Scaffolding: Express + Socket.IO bootstrap, MVC skeleton, error handling, CORS, rate limiting; React + Vite + Tailwind + Leaflet client with health/socket status wiring.
-- [ ] Phase 2 — OpenSky & Open-Meteo services with TTL cache.
+- [x] Phase 2 — OpenSky + Open-Meteo service layer with TTL cache, `GET /api/flights`, `GET /api/weather`, unit tests.
 - [ ] Phase 3 — Live flight tracking pipeline, markers, details panel, search/filter.
 - [ ] Phase 4 — Weather panel and map overlay.
 - [ ] Phase 5 — A* route planner with weather-weighted edges.
 - [ ] Phase 6 — MongoDB persistence (saved routes, search history).
 - [ ] Phase 7 — Deployment (Vercel, Render, Atlas).
+
+## REST API
+
+| Endpoint | Params | Notes |
+| --- | --- | --- |
+| `GET /api/health` | — | Liveness probe. |
+| `GET /api/flights` | optional `lamin,lomin,lamax,lomax`, `limit` (1–2000, default 500) | Live state vectors from OpenSky. All-or-none bbox params; area capped at 62,500 sq°. |
+| `GET /api/weather` | required `latitude,longitude` | Current conditions from Open-Meteo (temp, humidity, precipitation, wind, gusts, visibility). |
+
+Responses carry `cached` / `stale` flags so consumers can tell a fresh upstream fetch from a TTL hit or an error-path stale fallback.
+
+## Configuration & authentication
+
+Copy `server/.env.example` to `server/.env`.
+
+- **OpenSky:** OAuth2 client credentials. Create an API client on the OpenSky account page, set `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET`; the server exchanges them for ~30-minute Bearer tokens at `OPENSKY_TOKEN_URL` and refreshes them 30s before expiry. Without credentials the server runs anonymously: 400 credits/day for `/states/*` and 10s data resolution. `/states/all` costs 1–4 credits per query depending on bbox area, so the service layer caches every response for 10s keyed by a quantized bbox.
+- **Open-Meteo:** keyless; responses cached 5 minutes keyed by ~1 km coordinate rounding.
+- **MongoDB (`MONGO_URI`):** only needed from Phase 6.
+
+Run the backend unit tests (cache semantics, state-vector/weather normalizers, async error forwarding):
+
+```bash
+cd server && npm test
+```
+
 
 ## Screenshots
 
