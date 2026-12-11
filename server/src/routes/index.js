@@ -4,10 +4,10 @@ const healthRoutes = require('./health.routes');
 const router = express.Router();
 
 router.use('/health', healthRoutes);
+router.use('/flights', require('./flights.routes'));
+router.use('/weather', require('./weather.routes'));
 
 // Future phases mount here:
-// router.use('/flights', flightRoutes);
-// router.use('/weather', weatherRoutes);
 // router.use('/routes', routeRoutes);
 
 module.exports = router;
