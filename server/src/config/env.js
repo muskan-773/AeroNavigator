@@ -27,6 +27,8 @@ const env = {
       'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token',
     clientId: process.env.OPENSKY_CLIENT_ID || '',
     clientSecret: process.env.OPENSKY_CLIENT_SECRET || '',
+    // Optional explicit poller cadence override (milliseconds).
+    pollIntervalMs: Number(process.env.OPENSKY_POLL_INTERVAL_MS || '') || null,
   },
   openMeteo: {
     baseUrl: process.env.OPEN_METEO_BASE_URL || 'https://api.open-meteo.com/v1',
