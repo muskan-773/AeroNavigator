@@ -14,3 +14,24 @@ body,
   width: 100%;
   background: #0b1220;
 }
+
+/* Aircraft markers: the server updates positions once per poll cycle; a
+   matching CSS transition makes the transform change glide instead of jump. */
+.leaflet-marker-icon {
+  transition: transform 0.9s linear;
+}
+
+.plane-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+}
+
+.plane-marker svg {
+  display: block;
+  filter: drop-shadow(0 0 2px rgba(56, 189, 248, 0.8));
+}
+
