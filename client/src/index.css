@@ -35,3 +35,29 @@ body,
   filter: drop-shadow(0 0 2px rgba(56, 189, 248, 0.8));
 }
 
+/* Weather overlay markers: arrow rotates with wind direction; parent wrapper
+   keeps the Leaflet transform untouched so rotation stays local. */
+.wind-arrow-wrapper {
+  position: relative;
+}
+
+.wind-arrow {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.precip-badge {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.precip-badge.precip-heavy {
+  transform: scale(1.25);
+}
+
