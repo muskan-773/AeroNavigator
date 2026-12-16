@@ -60,7 +60,7 @@ npm run dev                # http://localhost:5173
 - [x] Phase 1 — Scaffolding: Express + Socket.IO bootstrap, MVC skeleton, error handling, CORS, rate limiting; React + Vite + Tailwind + Leaflet client with health/socket status wiring.
 - [x] Phase 2 — OpenSky + Open-Meteo service layer with TTL cache, `GET /api/flights`, `GET /api/weather`, unit tests.
 - [x] Phase 3 — Live flight pipeline: quota-aware poller, snapshot + room-scoped delta emission, plane markers with dead-reckoning movement, details panel, search/filter.
-- [ ] Phase 4 — Weather panel and map overlay.
+- [x] Phase 4 — Weather panel and map overlay: point/click weather, per-flight weather, grid overlay with penalty-colored wind arrows, precipitation badges.
 - [ ] Phase 5 — A* route planner with weather-weighted edges.
 - [ ] Phase 6 — MongoDB persistence (saved routes, search history).
 - [ ] Phase 7 — Deployment (Vercel, Render, Atlas).
@@ -80,9 +80,32 @@ Poller cadence is derived from the OpenSky daily credit budget (anonymous ≈ ev
 
 | Endpoint | Params | Notes |
 | --- | --- | --- |
-| `GET /api/health` | — | Liveness probe. |
+| `GET /api/health` | — | Liveness probe. Reports poller cadence/state and OpenSky quota. |
 | `GET /api/flights` | optional `lamin,lomin,lamax,lomax`, `limit` (1–2000, default 500) | Live state vectors from OpenSky. All-or-none bbox params; area capped at 62,500 sq°. |
-| `GET /api/weather` | required `latitude,longitude` | Current conditions from Open-Meteo (temp, humidity, precipitation, wind, gusts, visibility). |
+| `GET /api/weather` | required `latitude,longitude` | Current conditions from Open-Meteo plus the derived `penalty` score. |
+| `GET /api/weather/grid` | required `lamin,lomin,lamax,lomax`; optional `step` (degrees, 0.1–30, default 5) | Snapped coarse grid of points over the viewport; each point carries full `weather` and `penalty`. Served by one Open-Meteo multi-location request, cached 10 minutes, ≤100 points. |
+
+## Weather penalty
+
+Both weather endpoints attach a `penalty` in [0, 1] — a single "how bad is it to fly through here" score. The overlay colors markers by it today, and the Phase 5 A* planner will reuse the same function as the weather term of its edge cost, which is why it lives as a pure module (`server/src/services/weatherPenalty.js`) with unit tests rather than inside either consumer.
+
+Formula (component weights sum to 1):
+
+```
+penalty = 0.35·wind + 0.20·gust + 0.20·precip + 0.15·vis + 0.10·code
+```
+
+Each component is clamped to [0, 1]:
+
+| Component | Score | Anchors |
+| --- | --- | --- |
+| wind | `wind_speed_10m / 60 km/h` | 60 km/h sustained ≈ operational max |
+| gust | `wind_gusts_10m / 100 km/h` | 100 km/h gusts ≈ severe |
+| precip | `precipitation / 10 mm/h` | 10 mm/h ≈ heavy rain |
+| vis | `(10000 m − visibility) / 9500 m` | ≥10 km → 0; ≤500 m → 1 |
+| code | WMO weather-code severity ladder | thunderstorm 1.0 > heavy snow showers 0.9 > snowfall 0.8 > heavy rain 0.75 > moderate rain 0.6 > drizzle 0.3 > clear 0 |
+
+Missing-data policy: absent wind/gust/precip/code values contribute 0 (optimistic-neutral); missing visibility contributes 0.5 (pessimistic-neutral, since unknown visibility is the riskier assumption for aviation).
 
 Responses carry `cached` / `stale` flags so consumers can tell a fresh upstream fetch from a TTL hit or an error-path stale fallback.
 
