@@ -5,6 +5,7 @@ const { astar } = require('../src/services/astar');
 const { planRoute } = require('../src/services/routePlanner');
 const { buildWaypointGraph } = require('../src/services/waypointGraph');
 const airportsData = require('../src/data/airports.json');
+const longHaulEdges = require('../src/data/longHaulEdges.json');
 
 const airport = (iata, latitude, longitude) => ({
   iata, name: `${iata} Intl`, city: iata, country: 'Testland', latitude, longitude,
@@ -97,6 +98,53 @@ test('planner reports structured errors for bad input', () => {
   assert.equal(planRoute({ graph, origin: 'A', destination: 'ZZZ' }).error, 'unknown-destination');
   assert.equal(planRoute({ graph, origin: 'ZZZ', destination: 'B' }).error, 'unknown-origin');
   assert.equal(planRoute({ graph, origin: 'A', destination: 'A' }).error, 'same-airport');
+});
+
+test('curated corridors shorten trans-oceanic planning (JFK->SIN)', () => {
+  const graph = buildWaypointGraph(airportsData, { longHaulEdges });
+  const result = planRoute({
+    graph,
+    origin: 'JFK',
+    destination: 'SIN',
+    weatherWeight: 0,
+    penalties: new Map(),
+  });
+
+  assert.equal(result.error, undefined);
+  assert.ok(result.path.length < 17, `hops ${result.path.length} must beat the pre-curated 17`);
+  assert.ok(result.path.length <= 10, `expected <=10 waypoints, got ${result.path.join(',')}`);
+  assert.ok(result.detourKm < 4000, `detour ${result.detourKm} must beat the pre-curated 4037`);
+  assert.ok(result.distanceKm < 19376, 'distance must beat the pre-curated 19,376 km');
+});
+
+test('LAX->NRT plans as a direct curated corridor without weather bias', () => {
+  const graph = buildWaypointGraph(airportsData, { longHaulEdges });
+  // No penalties: the nonstop corridor is the unique optimum.
+  const result = planRoute({
+    graph,
+    origin: 'LAX',
+    destination: 'NRT',
+    weatherWeight: 1,
+    penalties: new Map(),
+  });
+
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.path, ['LAX', 'NRT']);
+  assert.ok(result.distanceKm > 8000 && result.distanceKm < 8900, `unexpected corridor length ${result.distanceKm}`);
+  assert.ok(result.detourKm <= 1); // direct corridor ≈ direct great-circle
+
+  // With a strong penalty at NRT the planner should be ABLE to avoid the
+  // nonstop (e.g. via ICN) — proving the corridor is a cost choice, not a
+  // hard-wired preference.
+  const steered = planRoute({
+    graph,
+    origin: 'LAX',
+    destination: 'NRT',
+    weatherWeight: 2,
+    penalties: new Map([['NRT', 3]]),
+  });
+  assert.equal(steered.error, undefined);
+  assert.equal(steered.path[steered.path.length - 1], 'NRT');
 });
 
 test('real-catalog planning succeeds between distant hubs and respects admissibility', () => {

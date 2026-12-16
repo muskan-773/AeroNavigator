@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const { buildWaypointGraph } = require('../src/services/waypointGraph');
 const airportsData = require('../src/data/airports.json');
 
+const longHaulEdges = require('../src/data/longHaulEdges.json');
+
 const airport = (iata, latitude, longitude) => ({
   iata, name: `${iata} Intl`, city: iata, country: 'Testland', latitude, longitude,
 });
@@ -88,6 +90,28 @@ test('edge distances are symmetric and adjacency is undirected', () => {
       assert.equal(reverse.distanceKm, edge.distanceKm);
     }
   }
+});
+
+test('every curated long-haul corridor references known, distinct airports', () => {
+  const codes = new Set(airportsData.map((a) => a.iata));
+  assert.ok(longHaulEdges.length >= 20, 'expected a meaningful corridor list');
+  for (const edge of longHaulEdges) {
+    assert.ok(edge.from && edge.to, 'corridor entries need from/to');
+    assert.ok(codes.has(edge.from), `unknown corridor origin ${edge.from}`);
+    assert.ok(codes.has(edge.to), `unknown corridor destination ${edge.to}`);
+    assert.notEqual(edge.from, edge.to);
+  }
+});
+
+test('graph with curated corridors stays connected and absorbs them', () => {
+  const graph = buildWaypointGraph(airportsData, { longHaulEdges });
+  assert.ok(graph.curatedEdges >= 20, `expected most corridors merged, got ${graph.curatedEdges}`);
+  const first = airportsData[0].iata;
+  for (const airportEntry of airportsData) {
+    assert.ok(reachable(graph, first, airportEntry.iata), `${airportEntry.iata} unreachable`);
+  }
+  // LAX-NRT must now be a direct adjacency (it is a curated corridor).
+  assert.ok(graph.adjacency.get('LAX').some((e) => e.to === 'NRT'), 'LAX-NRT corridor missing');
 });
 
 test('neighbor lists are sorted by ascending distance', () => {
