@@ -1,3 +1,5 @@
+import { penaltyColor } from './WeatherOverlayLayer';
+
 const M_TO_FT = 3.28084;
 const MS_TO_KMH = 3.6;
 const MS_TO_KT = 1.94384;
@@ -14,10 +16,11 @@ function row(label, value) {
 const fmt = (v, digits = 0) => (Number.isFinite(v) ? v.toFixed(digits) : '—');
 
 /**
- * Side panel with the details for the selected flight. Weather enrichment for
- * the aircraft's position arrives in Phase 4.
+ * Side panel with the details for the selected flight, including live weather
+ * at the aircraft's current position (fetched by the App via usePointWeather
+ * and passed in with its penalty).
  */
-export default function FlightDetailsPanel({ flight, onClose }) {
+export default function FlightDetailsPanel({ flight, weather, penalty, weatherLoading, weatherError, onClose }) {
   if (!flight) return null;
 
   const altitudeM = flight.geoAltitudeM ?? flight.baroAltitudeM;
@@ -48,8 +51,27 @@ export default function FlightDetailsPanel({ flight, onClose }) {
         {row('Position', `${fmt(flight.latitude, 3)}, ${fmt(flight.longitude, 3)}`)}
       </div>
 
-      <div className="mt-3 border-t border-slate-700 pt-2 text-[10px] text-slate-500">
-        Weather at this position arrives in Phase 4.
+      <div className="mt-3 border-t border-slate-700 pt-2">
+        <div className="mb-1 text-[10px] uppercase tracking-wide text-slate-400">Weather at aircraft</div>
+        {weatherLoading && <div className="text-xs text-slate-400">Loading conditions…</div>}
+        {weatherError && <div className="text-xs text-rose-400">{weatherError}</div>}
+        {weather && (
+          <>
+            <div className="flex flex-col gap-1">
+              {row('Temperature', fmt(weather.temperatureC, '°C', 1))}
+              {row('Wind', `${fmt(weather.windSpeedKmh, 'km/h')} @ ${Number.isFinite(weather.windDirectionDeg) ? `${weather.windDirectionDeg.toFixed(0)}°` : '—'}`)}
+              {row('Gusts', fmt(weather.windGustKmh, 'km/h', 1))}
+              {row('Precipitation', fmt(weather.precipitationMm, 'mm/h', 1))}
+              {row('Visibility', weather.visibilityM != null ? `${(weather.visibilityM / 1000).toFixed(1)} km` : '—')}
+            </div>
+            <div className="mt-2 flex items-center justify-between text-[10px] uppercase tracking-wide text-slate-400">
+              <span>Weather penalty</span>
+              <span style={{ color: penaltyColor(penalty) }}>
+                {Number.isFinite(penalty) ? penalty.toFixed(2) : '—'}
+              </span>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
