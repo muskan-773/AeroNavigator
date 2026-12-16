@@ -61,7 +61,7 @@ npm run dev                # http://localhost:5173
 - [x] Phase 2 — OpenSky + Open-Meteo service layer with TTL cache, `GET /api/flights`, `GET /api/weather`, unit tests.
 - [x] Phase 3 — Live flight pipeline: quota-aware poller, snapshot + room-scoped delta emission, plane markers with dead-reckoning movement, details panel, search/filter.
 - [x] Phase 4 — Weather panel and map overlay: point/click weather, per-flight weather, grid overlay with penalty-colored wind arrows, precipitation badges.
-- [ ] Phase 5 — A* route planner with weather-weighted edges.
+- [x] Phase 5 — A* route planner with weather-weighted edges, airport catalog/graph, planner UI, and route rendering.
 - [ ] Phase 6 — MongoDB persistence (saved routes, search history).
 - [ ] Phase 7 — Deployment (Vercel, Render, Atlas).
 
@@ -84,6 +84,26 @@ Poller cadence is derived from the OpenSky daily credit budget (anonymous ≈ ev
 | `GET /api/flights` | optional `lamin,lomin,lamax,lomax`, `limit` (1–2000, default 500) | Live state vectors from OpenSky. All-or-none bbox params; area capped at 62,500 sq°. |
 | `GET /api/weather` | required `latitude,longitude` | Current conditions from Open-Meteo plus the derived `penalty` score. |
 | `GET /api/weather/grid` | required `lamin,lomin,lamax,lomax`; optional `step` (degrees, 0.1–30, default 5) | Snapped coarse grid of points over the viewport; each point carries full `weather` and `penalty`. Served by one Open-Meteo multi-location request, cached 10 minutes, ≤100 points. |
+| `GET /api/airports` | optional `q`, `limit` (1–100) | Search the static 90-airport catalog (IATA/city/name/country, exact-IATA and prefix ranked first). |
+| `POST /api/routes/plan` | body `{ origin, destination, weatherWeight? }` | A* route over the airport waypoint graph: ordered waypoints, segments, distance, weather-adjusted cost, duration (850 km/h cruise), direct-route comparison, `weatherUsed` flag. |
+
+## Route planner
+
+**Graph construction.** Nodes are the 90 airports in `server/src/data/airports.json`; each node connects to its **k=4 nearest neighbors** by great-circle distance. Nearest-neighbor edges keep hops short and flyable, where real traffic corridors exist, instead of a dense all-pairs graph whose A* frontier would explode and whose routes would zig-zag. k-NN alone can leave components split (oceanic gaps), so a union-find pass runs over the edge set and, while more than one component remains, adds an edge between the geographically closest cross-component airport pair — every bridge is the shortest possible hop, so augmentation adds minimal unnatural connectivity. The whole graph is built lazily, once per process, and every graph path is reachable by construction.
+
+**Edge cost.** For an edge of Haversine length `d` between airports `a` and `b`:
+
+```
+cost(a,b) = d · (1 + weatherWeight · penalty(a,b)),   penalty(a,b) = (p(a) + p(b)) / 2
+```
+
+where `p(x)` is the Phase-4 `weatherPenalty` evaluated at airport `x` and `weatherWeight` is the user slider (0–3 in the UI, 0–5 accepted by the API).
+
+**Heuristic admissibility.** `h(n)` is the Haversine straight-line distance from `n` to the destination. Every edge costs at least its own distance (`1 + weatherWeight·penalty ≥ 1`, penalties are non-negative), so the true cost of any remaining path is at least that path's length, which is at least the straight-line remainder. Hence `h` never overestimates — A* returns an optimal route. `h` is also consistent (`h(a) ≤ d(a,b) ≤ cost(a,b)`), so the first time the goal is popped the route is final.
+
+**Why node weather instead of per-edge midpoint fetches.** Weather is fetched once per planning request for every graph node via Open-Meteo's multi-location endpoint — a single upstream call for ~90 coordinates — cached ten minutes, so weight tweaks and subsequent plans cost zero additional requests. Per-edge midpoint fetches during A* expansion would batch one request per expansion round, serialize the search around network latency, and re-fetch overlapping edges across plans. The price is endpoint-penalty averaging instead of true midpoint weather, acceptable because consecutive hops are short relative to weather-system scale.
+
+**Degradation.** If Open-Meteo is unavailable, penalties fall back to zero and the response carries `weatherUsed: false` — planning degrades to pure-distance routing rather than failing. Unknown/non-IATA codes, origin = destination, and out-of-range weights return descriptive 400s.
 
 ## Weather penalty
 
