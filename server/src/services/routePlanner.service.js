@@ -1,4 +1,5 @@
 const airportService = require('./airportService');
+const longHaulEdges = require('../data/longHaulEdges.json');
 const { buildWaypointGraph } = require('./waypointGraph');
 const { planRoute, CRUISE_KMH, MIN_WEIGHT, MAX_WEIGHT } = require('./routePlanner');
 const routeWeather = require('./routeWeather.service');
@@ -14,7 +15,9 @@ let graphPromise = null;
 
 function getGraph() {
   if (!graphPromise) {
-    graphPromise = Promise.resolve(buildWaypointGraph(airportService.listAirports()));
+    graphPromise = Promise.resolve(
+      buildWaypointGraph(airportService.listAirports(), { longHaulEdges })
+    );
   }
   return graphPromise;
 }
