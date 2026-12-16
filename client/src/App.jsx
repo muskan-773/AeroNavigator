@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import FlightMap from './components/FlightMap';
 import StatusPanel from './components/StatusPanel';
 import SearchBar from './components/SearchBar';
 import FlightDetailsPanel from './components/FlightDetailsPanel';
 import WeatherPanel from './components/WeatherPanel';
 import RoutePlannerPanel from './components/RoutePlannerPanel';
+import SavedRoutesPanel from './components/SavedRoutesPanel';
+import { recordHistory } from './api/persistence';
 import { useFlights, useExtrapolatedPositions } from './hooks/useFlights';
 import { usePointWeather } from './hooks/usePointWeather';
 import { useWeatherGrid } from './hooks/useWeatherGrid';
@@ -25,8 +27,24 @@ export default function App() {
   const [viewport, setViewport] = useState(null);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [routeResult, setRouteResult] = useState(null);
+  const [savedPanelOpen, setSavedPanelOpen] = useState(false);
 
   const selectedFlight = selectedId ? flightsByKey[selectedId] || null : null;
+
+  // Record flight searches (non-empty filter sets) into history, debounced so
+  // typing in the search bar does not spam the ledger. Failures (including the
+  // no-persistence 503) are silently ignored — filtering must never break.
+  const recordedKey = useRef('');
+  useEffect(() => {
+    const active = Object.values(filters).some((value) => String(value).trim() !== '');
+    const key = JSON.stringify(filters);
+    if (!active || key === recordedKey.current) return;
+    recordedKey.current = key;
+    const timer = setTimeout(() => {
+      recordHistory('flight-search', `filters ${key.slice(0, 280)}`).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [filters]);
 
   const pointWeather = usePointWeather(clickedPoint?.lat ?? null, clickedPoint?.lon ?? null);
   const flightWeather = usePointWeather(
@@ -73,6 +91,12 @@ export default function App() {
           >
             {plannerOpen ? 'Hide planner' : 'Route planner'}
           </button>
+          <button
+            onClick={() => setSavedPanelOpen((open) => !open)}
+            className="rounded px-2 py-1 text-xs text-slate-300 ring-1 ring-slate-700 hover:text-slate-100"
+          >
+            {savedPanelOpen ? 'Hide saved' : 'Saved'}
+          </button>
           {overlayEnabled && (
             <span className="hidden text-[11px] text-slate-400 sm:block">
               {grid.loading && 'loading grid…'}
@@ -82,7 +106,7 @@ export default function App() {
                 : `${grid.points.length} cells`)}
             </span>
           )}
-          <span className="hidden text-xs text-slate-400 md:block">Phase 5 — weather-aware route planner</span>
+          <span className="hidden text-xs text-slate-400 md:block">Phase 6 — saved routes &amp; history</span>
         </div>
       </header>
 
@@ -117,6 +141,9 @@ export default function App() {
             setRouteResult(null);
           }}
         />
+      )}
+      {savedPanelOpen && (
+        <SavedRoutesPanel onRouteLoaded={setRouteResult} onClose={() => setSavedPanelOpen(false)} />
       )}
     </div>
   );

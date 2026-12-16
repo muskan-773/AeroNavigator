@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAirports, planRoute } from '../api/planner';
+import { saveSavedRoute } from '../api/persistence';
 
 const inputClass =
   'w-full rounded bg-slate-800/90 px-2 py-1 text-xs text-slate-100 ring-1 ring-slate-700 focus:outline-none focus:ring-sky-500';
@@ -30,6 +31,7 @@ export default function RoutePlannerPanel({ onRoutePlanned, onClose }) {
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+  const [saveState, setSaveState] = useState({ status: 'idle', message: '' });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,6 +73,23 @@ export default function RoutePlannerPanel({ onRoutePlanned, onClose }) {
       setError(err.message || 'Route planning failed');
     } finally {
       setPlanning(false);
+    }
+  }
+
+  async function handleSave() {
+    if (!result) return;
+    setSaveState({ status: 'saving', message: '' });
+    try {
+      await saveSavedRoute({
+        name: `${origin}-${destination}${result.path.length > 2 ? ` via ${result.path.length - 2} stops` : ''}`,
+        origin,
+        destination,
+        weatherWeight: weight,
+        result,
+      });
+      setSaveState({ status: 'saved', message: 'Route saved' });
+    } catch (err) {
+      setSaveState({ status: 'error', message: err.message || 'Saving failed' });
     }
   }
 
@@ -121,7 +140,19 @@ export default function RoutePlannerPanel({ onRoutePlanned, onClose }) {
         >
           {planning ? 'Planning…' : 'Plan route'}
         </button>
+        <button
+          onClick={handleSave}
+          disabled={!result || saveState.status === 'saving'}
+          className="rounded bg-emerald-500/80 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+        >
+          {saveState.status === 'saving' ? 'Saving…' : 'Save route'}
+        </button>
         {error && <div className="text-xs text-rose-400">{error}</div>}
+        {saveState.status !== 'idle' && (
+          <div className={saveState.status === 'error' ? 'text-xs text-rose-400' : 'text-xs text-emerald-400'}>
+            {saveState.message}
+          </div>
+        )}
       </div>
 
       {result && (
