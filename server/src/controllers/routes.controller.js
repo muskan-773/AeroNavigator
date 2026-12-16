@@ -1,4 +1,5 @@
 const routePlannerService = require('../services/routePlanner.service');
+const persistence = require('../services/persistence.service');
 const AppError = require('../utils/AppError');
 
 /**
@@ -27,6 +28,13 @@ async function planRoute(req, res) {
     destination,
     weatherWeight: req.body.weatherWeight,
   });
+
+  // Best-effort ledger entry; skipped silently when persistence is disabled
+  // or the write fails, so planning never breaks because of history.
+  await persistence.recordHistory(
+    'route-plan',
+    `${result.path[0]}->${result.path[result.path.length - 1]} w=${result.weatherWeight} (${result.distanceKm}km)`
+  );
 
   res.json(result);
 }

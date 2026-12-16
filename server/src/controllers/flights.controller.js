@@ -1,6 +1,7 @@
 const AppError = require('../utils/AppError');
 const { parseBboxQuery } = require('../utils/parseBboxQuery');
 const openskyService = require('../services/opensky.service');
+const persistence = require('../services/persistence.service');
 
 /**
  * GET /api/flights
@@ -21,6 +22,13 @@ async function getFlights(req, res) {
   }
 
   const { time, flights, stale, cached } = await openskyService.getFlights(bbox);
+
+  // Record explicit flight searches (any query params present) into history,
+  // best-effort exactly like route plans.
+  if (Object.keys(req.query).length > 0) {
+    const compact = JSON.stringify(req.query);
+    await persistence.recordHistory('flight-search', `flights?${compact.slice(1, 260)}`);
+  }
 
   res.json({
     time,

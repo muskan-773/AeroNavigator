@@ -9,12 +9,18 @@ const poller = require('./services/flightPoller.service');
 
 async function connectDatabase() {
   if (!env.mongoUri) {
-    console.warn('[db] MONGO_URI not set — running without persistence (fine until Phase 6)');
+    console.warn('[db] MONGO_URI not set — persistence endpoints will return 503');
     return;
   }
   mongoose.set('strictQuery', true);
-  await mongoose.connect(env.mongoUri);
-  console.log('[db] connected to MongoDB');
+  try {
+    await mongoose.connect(env.mongoUri);
+    console.log('[db] connected to MongoDB');
+  } catch (err) {
+    // Degrade instead of dying: flights/weather/planning still work, and
+    // persistence endpoints surface a clean 503 via the service guard.
+    console.warn(`[db] connection failed, running without persistence: ${err.message}`);
+  }
 }
 
 async function main() {
