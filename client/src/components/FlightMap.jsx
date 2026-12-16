@@ -1,6 +1,7 @@
 import { MapContainer, TileLayer, useMapEvents } from 'react-leaflet';
 import FlightLayer from './FlightLayer';
 import WeatherOverlayLayer from './WeatherOverlayLayer';
+import RouteLayer from './RouteLayer';
 import { subscribeViewport } from '../sockets';
 
 /**
@@ -43,7 +44,7 @@ function ClickReporter({ onMapClick }) {
 
 export default function FlightMap({
   flights, positions, selectedId, onSelect,
-  weatherPoints, overlayEnabled, onMapClick, onViewportChange,
+  weatherPoints, overlayEnabled, route, onMapClick, onViewportChange,
 }) {
   return (
     <MapContainer
@@ -61,6 +62,7 @@ export default function FlightMap({
       <ViewportReporter onViewportChange={onViewportChange} />
       <ClickReporter onMapClick={onMapClick} />
       {overlayEnabled && <WeatherOverlayLayer points={weatherPoints} />}
+      <RouteLayer route={route} />
       <FlightLayer flights={flights} positions={positions} selectedId={selectedId} onSelect={onSelect} />
     </MapContainer>
   );

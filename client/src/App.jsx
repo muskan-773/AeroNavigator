@@ -4,6 +4,7 @@ import StatusPanel from './components/StatusPanel';
 import SearchBar from './components/SearchBar';
 import FlightDetailsPanel from './components/FlightDetailsPanel';
 import WeatherPanel from './components/WeatherPanel';
+import RoutePlannerPanel from './components/RoutePlannerPanel';
 import { useFlights, useExtrapolatedPositions } from './hooks/useFlights';
 import { usePointWeather } from './hooks/usePointWeather';
 import { useWeatherGrid } from './hooks/useWeatherGrid';
@@ -22,6 +23,8 @@ export default function App() {
   const [clickedPoint, setClickedPoint] = useState(null);
   const [overlayEnabled, setOverlayEnabled] = useState(false);
   const [viewport, setViewport] = useState(null);
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const [routeResult, setRouteResult] = useState(null);
 
   const selectedFlight = selectedId ? flightsByKey[selectedId] || null : null;
 
@@ -64,6 +67,12 @@ export default function App() {
             />
             Weather overlay
           </label>
+          <button
+            onClick={() => setPlannerOpen((open) => !open)}
+            className="rounded px-2 py-1 text-xs text-slate-300 ring-1 ring-slate-700 hover:text-slate-100"
+          >
+            {plannerOpen ? 'Hide planner' : 'Route planner'}
+          </button>
           {overlayEnabled && (
             <span className="hidden text-[11px] text-slate-400 sm:block">
               {grid.loading && 'loading grid…'}
@@ -73,7 +82,7 @@ export default function App() {
                 : `${grid.points.length} cells`)}
             </span>
           )}
-          <span className="hidden text-xs text-slate-400 md:block">Phase 4 — weather UI &amp; overlay</span>
+          <span className="hidden text-xs text-slate-400 md:block">Phase 5 — weather-aware route planner</span>
         </div>
       </header>
 
@@ -84,6 +93,7 @@ export default function App() {
         onSelect={setSelectedId}
         weatherPoints={grid.points}
         overlayEnabled={overlayEnabled}
+        route={routeResult}
         onMapClick={({ lat, lng }) => setClickedPoint({ lat, lon: lng })}
         onViewportChange={setViewport}
       />
@@ -99,6 +109,15 @@ export default function App() {
         onClose={() => setSelectedId(null)}
       />
       <WeatherPanel point={clickedPoint} state={pointWeather} onClose={() => setClickedPoint(null)} />
+      {plannerOpen && (
+        <RoutePlannerPanel
+          onRoutePlanned={setRouteResult}
+          onClose={() => {
+            setPlannerOpen(false);
+            setRouteResult(null);
+          }}
+        />
+      )}
     </div>
   );
 }
