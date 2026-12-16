@@ -62,7 +62,7 @@ npm run dev                # http://localhost:5173
 - [x] Phase 3 — Live flight pipeline: quota-aware poller, snapshot + room-scoped delta emission, plane markers with dead-reckoning movement, details panel, search/filter.
 - [x] Phase 4 — Weather panel and map overlay: point/click weather, per-flight weather, grid overlay with penalty-colored wind arrows, precipitation badges.
 - [x] Phase 5 — A* route planner with weather-weighted edges, airport catalog/graph, planner UI, and route rendering.
-- [ ] Phase 6 — MongoDB persistence (saved routes, search history).
+- [x] Phase 6 — MongoDB persistence (saved routes, search history).
 - [ ] Phase 7 — Deployment (Vercel, Render, Atlas).
 
 ## Live socket protocol
@@ -86,6 +86,17 @@ Poller cadence is derived from the OpenSky daily credit budget (anonymous ≈ ev
 | `GET /api/weather/grid` | required `lamin,lomin,lamax,lomax`; optional `step` (degrees, 0.1–30, default 5) | Snapped coarse grid of points over the viewport; each point carries full `weather` and `penalty`. Served by one Open-Meteo multi-location request, cached 10 minutes, ≤100 points. |
 | `GET /api/airports` | optional `q`, `limit` (1–100) | Search the static 90-airport catalog (IATA/city/name/country, exact-IATA and prefix ranked first). |
 | `POST /api/routes/plan` | body `{ origin, destination, weatherWeight? }` | A* route over the airport waypoint graph: ordered waypoints, segments, distance, weather-adjusted cost, duration (850 km/h cruise), direct-route comparison, `weatherUsed` flag. |
+| `POST/GET/DELETE /api/saved-routes` | body `{ name, origin, destination, weatherWeight?, result }`; `GET ?limit=`; `DELETE /:id` | Named route snapshots in MongoDB. Full planner result is stored verbatim so loading re-renders without re-running A*. |
+| `POST/GET/DELETE /api/history` | body `{ type: route-plan\|flight-search, query }`; `GET ?limit=`; `DELETE /` clears | Recent-search ledger. Route plans and flight searches are recorded automatically; the client also records filter-set flight searches. |
+
+## Persistence
+
+`MONGO_URI` (Atlas in production) enables two Mongoose collections:
+
+- **SavedRoute** — `name`, `origin`, `destination`, `weatherWeight`, full `result` snapshot, `createdAt`. Writes are capped at the 50 most recent documents.
+- **SearchHistory** — `type` (`route-plan` | `flight-search`), `query`, `createdAt`. Retention is doubly bounded: a 30-day TTL index lets MongoDB expire old entries, and writes are capped at 200 documents (oldest trimmed on insert).
+
+Request bodies are validated with Zod schemas (`src/validation/schemas.js`) that mirror the planner's output contract, so a stored route always carries the fields needed to render it; failures return field-level 400 details through the centralized error handler. Persistence degrades gracefully: without `MONGO_URI` — or when the connection drops — every persistence endpoint answers a clear 503 while flights, weather, and planning keep working, history recording is silently skipped, and route-plan/flight-search responses are unaffected. This path is exercised both by unit tests (guard mapping) and by an in-memory-MongoDB end-to-end run used during development.
 
 ## Route planner
 
