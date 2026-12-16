@@ -1,0 +1,34 @@
+# Render blueprint for the AeroNavigator API.
+# Values are intentionally NOT included: every secret/scope-specific value is
+# configured in the Render dashboard (or via the blueprint's sync:false vars).
+services:
+  - type: web
+    name: aeronavigator-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        sync: false # Render injects the platform port
+      - key: CORS_ORIGIN
+        sync: false # comma-separated Vercel origin(s)
+      - key: MONGO_URI
+        sync: false # MongoDB Atlas connection string
+      - key: OPENSKY_CLIENT_ID
+        sync: false
+      - key: OPENSKY_CLIENT_SECRET
+        sync: false
+      - key: OPENSKY_TOKEN_URL
+        sync: false
+      - key: OPENSKY_BASE_URL
+        sync: false
+      - key: OPENSKY_POLL_INTERVAL_MS
+        sync: false # optional cadence override
+      - key: OPEN_METEO_BASE_URL
+        sync: false
