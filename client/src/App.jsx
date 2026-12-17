@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import FlightMap from './components/FlightMap';
 import StatusPanel from './components/StatusPanel';
 import SearchBar from './components/SearchBar';
