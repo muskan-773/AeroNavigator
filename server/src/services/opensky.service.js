@@ -17,7 +17,10 @@ const { normalizeStatesResponse } = require('./flightNormalizer');
  * propagation as a clean AppError so controllers can inform the client.
  */
 const FLIGHTS_TTL_SECONDS = 10;
-const REQUEST_TIMEOUT_MS = 15000;
+// 30 s instead of 15 s: Render (and other PaaS egress paths) can be far
+// slower than a laptop on cold TLS handshakes to OpenSky; the poller backs
+// off on failure either way, so a generous timeout is safe.
+const REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * Rolling picture of the /states/* credit bucket, fed from response headers
@@ -51,6 +54,15 @@ async function authHeaders() {
 
 function mapAxiosError(err) {
   const status = err.response?.status;
+  // Log the low-level cause server-side: distinguishing ECONNABORTED /
+  // ENOTFOUND / EAI_AGAIN / 401 / 5xx from Render logs is the fastest way to
+  // tell network-blocked from auth-blocked from upstream-broken.
+  console.error('[opensky] upstream failure:', {
+    status: status ?? null,
+    code: err.code ?? null,
+    message: err.message,
+  });
+  quotaState.lastErrorAt = new Date().toISOString();
   if (status === 429) {
     quotaState.creditsRemaining = 0;
     quotaState.lastErrorAt = new Date().toISOString();

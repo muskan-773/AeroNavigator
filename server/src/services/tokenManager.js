@@ -47,7 +47,7 @@ class TokenManager {
 
     const res = await axios.post(this.tokenUrl, body.toString(), {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      timeout: 10000,
+      timeout: 15_000,
     });
 
     this.token = res.data.access_token;
