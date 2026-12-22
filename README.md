@@ -9,6 +9,16 @@ Real-time flight tracking and weather-aware route planning.
 - **Persistence** of saved routes and search history in MongoDB Atlas.
 - **Caching layer** with TTLs (single-flight dedupe and stale-on-error fallback) to stay inside OpenSky rate limits.
 
+## Live deployment
+
+| Component | URL |
+| --- | --- |
+| Client (Vercel) | https://aero-navigator.vercel.app |
+| API (Render) | https://aeronavigator-api.onrender.com |
+| Health probe | https://aeronavigator-api.onrender.com/api/health |
+
+Deployment status (verified by direct production probes): client bundle correctly targets the Render API (no localhost references), `/api/health` reports `status: ok`, `nodeEnv: production`, OpenSky `authenticated: true`, and a ~96 s poll cadence; the Socket.IO handshake succeeds; `/api/airports` serves the catalog; and `POST /api/routes/plan` returned a live weather-aware route (`JFK → NRT → SIN`, `weatherUsed: true`). Operational caveats tracked in **Deployment → Troubleshooting**: browser REST access additionally requires `CORS_ORIGIN` to match the client URL exactly, saved routes require `MONGO_URI`, and the live flight feed depends on OpenSky reachability from Render's network.
+
 ## Build phases
 
 1. Scaffolding: Express + Socket.IO bootstrap, MVC skeleton, centralized errors/CORS/rate limiting; React + Vite + Tailwind + Leaflet client.
@@ -17,7 +27,7 @@ Real-time flight tracking and weather-aware route planning.
 4. Weather UI: point/click weather, per-flight weather, grid overlay with penalty-colored wind arrows.
 5. A* route planner with weather-weighted edges, curated long-haul corridors, planner UI, route rendering.
 6. MongoDB persistence: saved routes and search history with TTL/caps and graceful 503 degradation.
-7. Deployment readiness: helmet/morgan/proxy trust, `render.yaml`, `vercel.json`, production env wiring, docs.
+7. Deployment readiness: helmet/morgan/proxy trust, `render.yaml`, `vercel.json`, production env wiring, docs — followed by live deployment (see **Live deployment**).
 
 ## Architecture
 
@@ -66,7 +76,7 @@ flowchart LR
 ## Repository layout
 
 ```
-client/   React + Vite + Tailwind + react-leaflet frontend
+client/   React + Vite + Tailwind + react-leaflet frontend (vercel.json: build/output/SPA rewrites)
 server/   Node.js + Express + Socket.IO backend (routes → controllers → services)
 render.yaml  Render service blueprint (env var names only)
 ```
@@ -161,7 +171,7 @@ Missing wind/gust/precip/code contribute 0; missing visibility contributes 0.5 (
 
 ## Caching & quotas
 
-OpenSky `/states/all` costs 1–4 credits by bbox area; anonymous tier is 400 credits/day, authenticated 4,000/day. All upstream reads flow through a TTL cache (flights 10 s keyed by quantized bbox; point weather 5 min; weather grid and route-node weather 10 min) with single-flight dedupe (concurrent misses share one upstream call) and stale-on-error fallback (`stale: true` responses). The poller derives its cadence from the daily credit budget (~16 min anonymous, ~96 s authenticated), pauses with zero sockets, backs off 429s by `retryAfterSeconds + 15 s`, and `/api/health` exposes cadence, snapshot size, and remaining credits.
+OpenSky `/states/all` costs 1–4 credits by bbox area; anonymous tier is 400 credits/day, authenticated 4,000/day. All upstream reads flow through a TTL cache (flights 10 s keyed by quantized bbox; point weather 5 min; weather grid and route-node weather 10 min) with single-flight dedupe (concurrent misses share one upstream call) and stale-on-error fallback (`stale: true` responses). The poller derives its cadence from the daily credit budget (~16 min anonymous, ~96 s authenticated), pauses with zero sockets, backs off 429s by `retryAfterSeconds + 15 s`, and `/api/health` exposes cadence, snapshot size, and remaining credits. Upstream OpenSky calls use a 30 s timeout (PaaS egress can be far slower than a laptop) and log a structured `[opensky] upstream failure` line — status, error code, message — so Render logs immediately distinguish timeout (`ECONNABORTED`), DNS/egress (`ENOTFOUND`/`EAI_AGAIN`), auth (`401`), and quota (`429`) failures.
 
 ## Persistence
 
@@ -171,6 +181,8 @@ OpenSky `/states/all` costs 1–4 credits by bbox area; anonymous tier is 400 cr
 Zod schemas validate persistence payloads against the planner output contract. Without `MONGO_URI`, or on connection loss, persistence endpoints answer a clean 503 while flights, weather, and planning keep working.
 
 ## Deployment
+
+Live URLs are in **Live deployment** above; the steps below reproduce or repair this deployment.
 
 ### API on Render
 
@@ -191,6 +203,17 @@ Zod schemas validate persistence payloads against the planner output contract. W
 
 **Free-tier cold start:** Render free instances spin down after ~15 minutes idle, so the first request after a pause can take ~30–60 s and the in-memory flight snapshot/cache starts cold. The client health/socket dots recover automatically; treat the first hit as a warm-up.
 
+### Troubleshooting
+
+| Symptom | Cause → fix |
+| --- | --- |
+| Browser console CORS errors; preflight lacks `access-control-allow-origin` for the client origin | `CORS_ORIGIN` on Render missing or not exactly the client URL (no trailing slash/quotes/spaces) — set `CORS_ORIGIN=https://aero-navigator.vercel.app` and let it redeploy. |
+| `/api/saved-routes` or `/api/history` returns 503 | `MONGO_URI` unset/typo'd on Render, or Atlas network access missing `0.0.0.0/0`, or no database user — fix the URI/allowlist and redeploy. |
+| `/api/health` shows `opensky.authenticated: false` | OpenSky credentials missing/typo'd in Render env vars — re-copy the API client values. |
+| `/api/health` shows `lastError: OpenSky is unavailable` or `/api/flights` errors | Filter Render logs for `[opensky] upstream failure`: `ECONNABORTED` = upstream timeout (30 s timeout + poller backoff absorb it); `ENOTFOUND`/`EAI_AGAIN` = DNS/egress problem on the host; `status: 401` = bad credentials; `status: 429` = daily credits exhausted (`creditsRemaining` shows the balance). |
+| Map shows no markers although sockets connect | Poller only spends credits with at least one client connected — keep the tab open ~2 minutes, then re-check `/api/health` for `snapshotSize > 0`. |
+| Site unreachable or very slow right after idle | Free-tier cold start — see note above. |
+
 ## Testing
 
 ```bash
@@ -209,6 +232,8 @@ cd client && npm run build           # production bundle
 - **Client-side filtering:** flight search filters the subscribed snapshot in the browser; it is not a global flight database query.
 
 ## Screenshots
+
+Capture these against the live deployment URLs above (or locally with `npm run dev` in both apps).
 
 - Live map with aircraft markers rotated by heading and the status panel showing REST + Socket.IO as connected.
 - Flight details side panel including weather at the aircraft's position with the penalty bar.
