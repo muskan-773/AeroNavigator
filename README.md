@@ -26,11 +26,11 @@ Verified by direct probes of the deployed services:
 | Socket.IO transport | ✅ live | handshake returns a session id with websocket upgrade advertised |
 | Airports catalog | ✅ live | `GET /api/airports` returns the 90-airport catalog |
 | Route planner + weather (Open-Meteo) | ✅ live | production `POST /api/routes/plan` returned `JFK → NRT → SIN` with `weatherUsed: true` |
-| Live flight feed (OpenSky) | ⚠️ pending ops | `snapshotSize: 0` and upstream 503s from Render's network — see Troubleshooting for the log-line diagnosis path |
-| Browser REST access | ⚠️ pending ops | preflight lacks `access-control-allow-origin` until `CORS_ORIGIN` matches the client URL exactly |
+| Live flight feed (OpenSky) | ⚠️ pending ops | `snapshotSize: 0` with recurring upstream 503s despite a connected client and valid credentials — diagnose via the `[opensky] upstream failure` log line in Render logs |
+| Browser REST access | ✅ live | responses echo `access-control-allow-origin: https://aero-navigator.vercel.app` for the client origin |
 | Saved routes / history | ⚠️ pending ops | returns the documented 503 until `MONGO_URI` is configured on Render |
 
-The three ⚠️ rows are environment-variable operations on the Render dashboard, not code defects — the graceful-degradation behaviors they exercise (clean 503s, planner working without persistence, poller backoff) are themselves tested features.
+The three ⚠️ rows are environment-variable / upstream-network operations, not code defects — the graceful-degradation behaviors they exercise (clean 503s, planner working without persistence, poller backoff) are themselves tested features.
 
 ## Architecture
 
