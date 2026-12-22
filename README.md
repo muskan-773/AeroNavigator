@@ -30,7 +30,7 @@ Verified by direct probes of the deployed services:
 | Browser REST access | ✅ live | responses echo `access-control-allow-origin: https://aero-navigator.vercel.app` for the client origin |
 | Saved routes / history | ⚠️ pending ops | returns the documented 503 until `MONGO_URI` is configured on Render |
 
-The three ⚠️ rows are environment-variable / upstream-network operations, not code defects — the graceful-degradation behaviors they exercise (clean 503s, planner working without persistence, poller backoff) are themselves tested features.
+The two ⚠️ rows are environment-variable / upstream-network operations, not code defects — the graceful-degradation behaviors they exercise (clean 503s, planner working without persistence, poller backoff) are themselves tested features.
 
 ## Architecture
 

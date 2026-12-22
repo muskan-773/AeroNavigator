@@ -48,8 +48,15 @@ function bboxCacheKey(bbox) {
 }
 
 async function authHeaders() {
-  const token = await tokenManager.getAccessToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  try {
+    const token = await tokenManager.getAccessToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch (err) {
+    // Token-endpoint failure must not kill the data path: fall back to an
+    // anonymous request (reduced quota) rather than 503-ing the pipeline.
+    console.warn(`[opensky-auth] token fetch failed; continuing anonymously: ${err.message}`);
+    return {};
+  }
 }
 
 function mapAxiosError(err) {
@@ -81,45 +88,60 @@ function mapAxiosError(err) {
   return new AppError(502, `OpenSky request failed (${status || err.code})`);
 }
 
+const UPSTREAM_HEADERS = {
+  Accept: 'application/json',
+};
+
 async function fetchStatesRaw(bbox) {
   const params = bbox
     ? { lamin: bbox.lamin, lomin: bbox.lomin, lamax: bbox.lamax, lomax: bbox.lomax }
     : {};
 
-  try {
-    const res = await axios.get(`${env.opensky.baseUrl}/states/all`, {
+  const request = async (headers) =>
+    axios.get(`${env.opensky.baseUrl}/states/all`, {
       params,
       headers: {
-        Accept: 'application/json',
+        Accept: UPSTREAM_HEADERS.Accept,
         // Datacenter-egress requests with axios's default UA are sometimes
         // filtered by edge proxies; identify the app explicitly.
         'User-Agent': 'AeroNavigator-Live/1.0 (https://aero-navigator.vercel.app)',
-        ...(await authHeaders()),
+        ...headers,
       },
       timeout: REQUEST_TIMEOUT_MS,
     });
 
-    const remaining = remainingCreditsFrom(res.headers);
-    if (remaining !== null) {
-      quotaState.creditsRemaining = remaining;
-      quotaState.creditsRemainingHeaderSeenAt = new Date().toISOString();
-      console.log(`[opensky] credits remaining: ${remaining}`);
+  try {
+    const auth = await authHeaders();
+    try {
+      const res = await request(auth);
+      recordQuota(res.headers);
+      return res.data;
+    } catch (err) {
+      // If the authenticated attempt failed for network/upstream reasons
+      // (not quota, not auth-rejection), retry once anonymously — an
+      // anonymous success still feeds the live pipeline at reduced quota.
+      const status = err.response?.status;
+      const retryable = !status || status >= 500 || err.code === 'ECONNABORTED';
+      if (!auth.Authorization || !retryable) throw err;
+      console.warn('[opensky] authenticated fetch failed; retrying anonymously');
+      const res = await request({});
+      recordQuota(res.headers);
+      return res.data;
     }
-    return res.data;
   } catch (err) {
     throw mapAxiosError(err);
   }
 }
 
-function remainingCreditsFrom(headers) {
+function recordQuota(headers) {
   const value = Number(headers?.['x-rate-limit-remaining']);
-  return Number.isFinite(value) ? value : null;
+  if (Number.isFinite(value)) {
+    quotaState.creditsRemaining = value;
+    quotaState.creditsRemainingHeaderSeenAt = new Date().toISOString();
+    console.log(`[opensky] credits remaining: ${value}`);
+  }
 }
 
-/**
- * @param {?object} bbox { lamin, lomin, lamax, lomax } or null for global.
- * @returns {Promise<{time:number, flights:object[], stale:boolean, cached:boolean}>}
- */
 async function getFlights(bbox = null) {
   const key = `opensky:states:${bbox ? bboxCacheKey(bbox) : 'global'}`;
   const { value, stale, cached } = await cache.getOrSet(key, FLIGHTS_TTL_SECONDS, async () => {
