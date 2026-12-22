@@ -89,7 +89,13 @@ async function fetchStatesRaw(bbox) {
   try {
     const res = await axios.get(`${env.opensky.baseUrl}/states/all`, {
       params,
-      headers: await authHeaders(),
+      headers: {
+        Accept: 'application/json',
+        // Datacenter-egress requests with axios's default UA are sometimes
+        // filtered by edge proxies; identify the app explicitly.
+        'User-Agent': 'AeroNavigator-Live/1.0 (https://aero-navigator.vercel.app)',
+        ...(await authHeaders()),
+      },
       timeout: REQUEST_TIMEOUT_MS,
     });
 

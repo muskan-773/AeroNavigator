@@ -46,7 +46,10 @@ class TokenManager {
     });
 
     const res = await axios.post(this.tokenUrl, body.toString(), {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'AeroNavigator-Live/1.0 (https://aero-navigator.vercel.app)',
+      },
       timeout: 15_000,
     });
 
